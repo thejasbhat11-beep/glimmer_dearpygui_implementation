@@ -10,6 +10,7 @@ class UI:
         self.icon_path = "icons/glimmerlogo.png"
         self.font_path = "fonts/OpenSans-Regular.ttf"
         self.window_visible = True
+        self.needs_pause_update = False  # Flag to track if we need to update pause state
 
     def setup_theme(self):
         """Set up the application theme."""
@@ -63,6 +64,22 @@ class UI:
         dpg.configure_item("button_spacer", width=button_spacer_width)
         dpg.configure_item("text_spacer", width=text_spacer_width)
 
+    def on_min_brightness_change(self, sender, value):
+        """Handle minimum brightness slider changes"""
+        max_value = dpg.get_value(self.max_brightness_slider)
+        if value > max_value:
+            value = max_value
+            dpg.set_value(self.min_brightness_slider, value)
+        self.controller.set_min_brightness(value)
+
+    def on_max_brightness_change(self, sender, value):
+        """Handle maximum brightness slider changes"""
+        min_value = dpg.get_value(self.min_brightness_slider)
+        if value < min_value:
+            value = min_value
+            dpg.set_value(self.max_brightness_slider, value)
+        self.controller.set_max_brightness(value)
+
     def create_window(self):
         """Create the main application window."""
         dpg.create_context()
@@ -92,7 +109,7 @@ class UI:
                 dpg.add_spacer(tag="button_spacer", width=0)
                 dpg.add_button(
                     label="Pause",
-                    callback=lambda: print("Pause clicked"),
+                    callback=self.toggle_pause,
                     tag="pause_button_main",
                     width=150,
                     height=45
@@ -125,7 +142,20 @@ class UI:
                 default_value=80,
                 min_value=0,
                 max_value=100,
-                callback=lambda s, a: self.controller.set_max_brightness(a),
+                callback=self.on_max_brightness_change,
+                width=-1,
+                show=True
+            )
+
+            dpg.add_spacer(height=10)
+
+            # Minimum brightness section
+            self.min_brightness_heading = dpg.add_text("Minimum Brightness", color=(230, 180, 255))
+            self.min_brightness_slider = dpg.add_slider_int(
+                default_value=20,
+                min_value=0,
+                max_value=100,
+                callback=self.on_min_brightness_change,
                 width=-1,
                 show=True
             )
@@ -164,28 +194,40 @@ class UI:
         dpg.setup_dearpygui()
         dpg.show_viewport()
 
-    def toggle_pause(self):
+    def toggle_pause(self, sender=None, app_data=None, user_data=None):
         """Toggle the pause state."""
-        paused = self.controller.toggle_pause()
-        dpg.set_item_label("pause_button_main", "Resume" if paused else "Pause")
+        if not sender:  # If called from update_status
+            self.controller.paused = True
+        else:  # If called from button click
+            self.controller.toggle_pause()
+        
+        # Update UI
+        dpg.set_item_label("pause_button_main", "Resume" if self.controller.paused else "Pause")
 
         # Hide/show sliders based on pause state
-        if paused:
+        if self.controller.paused:
             # Hide the existing sliders
             dpg.hide_item(self.sensitifity_heading)
             dpg.hide_item(self.sensitivity_slider)
             dpg.hide_item(self.max_brightness_heading)
             dpg.hide_item(self.max_brightness_slider)
+            dpg.hide_item(self.min_brightness_heading)
+            dpg.hide_item(self.min_brightness_slider)
             # Show manual brightness slider
             dpg.show_item(self.manual_brightness_heading)
             dpg.show_item(self.manual_brightness_slider)
+            # Update manual brightness slider to current system brightness
+            current_brightness = self.controller.last_system_brightness
+            dpg.set_value(self.manual_brightness_slider, current_brightness)
         else:
             # Show the existing sliders
             dpg.show_item(self.sensitifity_heading)
             dpg.show_item(self.sensitivity_slider)
             dpg.show_item(self.max_brightness_heading)
             dpg.show_item(self.max_brightness_slider)
-            # Show manual brightness slider
+            dpg.show_item(self.min_brightness_heading)
+            dpg.show_item(self.min_brightness_slider)
+            # Hide manual brightness slider
             dpg.hide_item(self.manual_brightness_heading)
             dpg.hide_item(self.manual_brightness_slider)
 
@@ -193,17 +235,22 @@ class UI:
         """Update the status display continuously."""
         while self.running:
             avg_brightness, target_brightness = self.controller.adjust_brightness()
-            if avg_brightness is not None and target_brightness is not None:
-                status_text = (
-                    f"Average Screen Brightness: {avg_brightness:.1f}\n"
-                    f"Target Brightness: {target_brightness:.1f}%\n"
-                )
-                dpg.set_value("status_text", status_text)
+            
+            if target_brightness is not None:
+                if self.controller.paused:
+                    # Update manual brightness slider when system brightness changes
+                    dpg.set_value(self.manual_brightness_slider, target_brightness)
+                    self.needs_pause_update = True
+                else:
+                    status_text = (
+                        f"Average Screen Brightness: {avg_brightness:.1f}\n"
+                        f"Target Brightness: {target_brightness:.1f}%\n"
+                    )
+                    dpg.set_value("status_text", status_text)
+            
             time.sleep(1)
 
     def run(self):
-        
-
         # Start update thread
         update_thread = threading.Thread(target=self.update_status)
         update_thread.daemon = True
@@ -214,6 +261,9 @@ class UI:
         
         # Main application loop
         while dpg.is_dearpygui_running() and self.running:
+            if self.needs_pause_update:
+                self.toggle_pause()  # Update UI in the main thread
+                self.needs_pause_update = False
             dpg.render_dearpygui_frame()
 
         # Cleanup
