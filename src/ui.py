@@ -10,10 +10,13 @@ class UI:
         self.icon_path = "icons/glimmerlogo.png"
         self.font_path = "fonts/OpenSans-Regular.ttf"
         self.window_visible = True
-        self.needs_pause_update = False  # Flag to track if we need to update pause state
+        self.needs_pause_update = False
+        self.theme = "Outdoor"  # Default theme
+        print("UI initialized")
 
     def setup_theme(self):
         """Set up the application theme."""
+        print("Setting up theme...")
         with dpg.theme() as global_theme:
             with dpg.theme_component(dpg.mvAll):
                 # Window styling
@@ -26,6 +29,7 @@ class UI:
                 dpg.add_theme_color(dpg.mvThemeCol_Button, (140, 60, 180, 200))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (160, 80, 200, 220))
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (180, 100, 220, 255))
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (50, 50, 50, 255))
                 
                 # Slider styling
                 dpg.add_theme_color(dpg.mvThemeCol_SliderGrab, (200, 100, 255, 200))
@@ -46,6 +50,25 @@ class UI:
                 dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 8)
 
         dpg.bind_theme(global_theme)
+        print("Theme setup complete")
+
+    def set_theme(self, theme):
+        """Set the brightness range based on selected theme and update UI."""
+        print(f"Setting theme to {theme}")
+        self.theme = theme
+        if theme == "Outdoor":
+            max_brightness, min_brightness = 100, 50
+            dpg.configure_item("outdoor_button")  # Darker to show selection
+            dpg.configure_item("indoor_button")  # Reset other button to default color
+        else:
+            max_brightness, min_brightness = 50, 10
+            dpg.configure_item("indoor_button")
+            dpg.configure_item("outdoor_button")
+
+        dpg.set_value(self.max_brightness_slider, max_brightness)
+        dpg.set_value(self.min_brightness_slider, min_brightness)
+        self.controller.set_max_brightness(max_brightness)
+        self.controller.set_min_brightness(min_brightness)
 
     def show_window(self):
         dpg.show_item("primary_window")
@@ -61,7 +84,8 @@ class UI:
         text_spacer_width = max((window_width - text_width - 50) // 2, 0)
 
         # Set spacer widths dynamically
-        dpg.configure_item("button_spacer", width=button_spacer_width)
+        dpg.configure_item("button_spacer1", width=button_spacer_width)
+        dpg.configure_item("button_spacer2", width=button_spacer_width)
         dpg.configure_item("text_spacer", width=text_spacer_width)
 
     def on_min_brightness_change(self, sender, value):
@@ -104,9 +128,26 @@ class UI:
 
             dpg.add_spacer(height=20)  # Vertical space
 
+            with dpg.group(horizontal=True):
+                dpg.add_spacer(tag="button_spacer1", width=0)
+                dpg.add_button(
+                    label="Outdoor",
+                    callback=lambda: self.set_theme("Outdoor"),
+                    tag="outdoor_button",
+                    width=150,
+                    height=45
+                )
+                dpg.add_button(
+                    label="Indoor",
+                    callback=lambda: self.set_theme("Indoor"),
+                    tag="indoor_button",
+                    width=150,
+                    height=45
+                )
+
             # Center-aligned buttons group
             with dpg.group(horizontal=True):
-                dpg.add_spacer(tag="button_spacer", width=0)
+                dpg.add_spacer(tag="button_spacer2", width=0)
                 dpg.add_button(
                     label="Pause",
                     callback=self.toggle_pause,
@@ -196,6 +237,7 @@ class UI:
 
     def toggle_pause(self, sender=None, app_data=None, user_data=None):
         """Toggle the pause state."""
+        print("Toggling pause...")
         if not sender:  # If called from update_status
             self.controller.paused = True
         else:  # If called from button click
